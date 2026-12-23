@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Morse">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Morse</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e13;--card:#161b24;--line:#2a3240;--fg:#eef2f7;--dim:#95a0b0;--acc:#ffb020}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 -apple-system,system-ui,sans-serif;
+padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 96px)}
+main{max-width:520px;margin:auto}
+h1{font-size:22px;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+textarea,input[type=number]{width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;font-size:17px}
+textarea{min-height:80px;resize:vertical}
+#out{font:600 22px/1.7 ui-monospace,Menlo,monospace;word-spacing:4px;min-height:38px;overflow-wrap:anywhere;margin-top:10px}
+#out span.on{background:var(--acc);color:#000;border-radius:4px}
+label{display:block;margin:0 0 4px;font-weight:600}
+label b{float:right;color:var(--acc)}
+input[type=range]{width:100%;height:34px;accent-color:var(--acc)}
+button{font:600 16px -apple-system,system-ui,sans-serif;background:var(--line);color:var(--fg);border:0;border-radius:10px;padding:10px 12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.row>*{flex:1}
+.sw{display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-weight:600}
+.sw input{width:24px;height:24px;accent-color:var(--acc)}
+small{display:block;color:var(--dim);margin:2px 0 8px}
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:10px;padding:10px 14px calc(env(safe-area-inset-bottom) + 10px);background:var(--bg);border-top:1px solid var(--line);z-index:3}
+#bar button{flex:1;padding:16px;font-size:18px}
+#play{background:var(--acc);color:#000}
+#flash{position:fixed;inset:0;background:#000;display:none;z-index:2}
+#flash.lit{background:#fff}
+</style>
+</head>
+<body>
+<main>
+<h1>Morse Translator</h1>
+
+<div class="card">
+<label for="text">English</label>
+<textarea id="text" placeholder="Type your message">SOS</textarea>
+<div id="out" aria-live="polite"></div>
+<small id="skipped"></small>
+<div class="row"><button id="copy">Copy Morse</button><button id="clear">Clear</button></div>
+</div>
+
+<div class="card">
+<label class="sw">Sound <input type="checkbox" id="sound" checked></label>
+<label class="sw">Screen flash <input type="checkbox" id="screen"></label>
+<label class="sw">Flashlight <input type="checkbox" id="torch"></label>
+<small id="torchNote">Flashing light can trigger seizures in people with photosensitivity. The flashlight asks for camera permission; nothing is recorded.</small>
+<label class="sw">Repeat message <input type="checkbox" id="loop"></label>
+</div>
+
+<div class="card">
+<label for="freq">Tone <b id="freqV"></b></label>
+<input type="range" id="freq" min="0" max="1000" step="1">
+<div class="row"><input type="number" id="freqN" min="20" max="20000" inputmode="numeric" aria-label="Exact frequency in Hz"></div>
+<div class="row" id="presets"><button data-f="100">100</button><button data-f="600">600</button><button data-f="1000">1k</button><button data-f="3000">3k</button><button data-f="10000">10k</button></div>
+<small>Phone speakers play very low tones weakly or not at all. Many adults cannot hear the top of the range.</small>
+
+<label for="vol">Volume <b id="volV"></b></label>
+<input type="range" id="vol" min="0" max="100" value="40">
+<label class="sw">Max loudness boost <input type="checkbox" id="boost"></label>
+<small>Boost squares off the tone to make it louder and harsher (tones up to 6 kHz). Also turn up the iPhone's side buttons. Loud tones can damage hearing, even ones you barely hear, so take headphones off before testing.</small>
+<div class="row"><button id="test">Hold for test tone</button></div>
+</div>
+
+<div class="card">
+<label for="wpm">Speed <b id="wpmV"></b></label>
+<input type="range" id="wpm" min="3" max="40" value="12">
+<label for="lag">Delay light to match Bluetooth <b id="lagV"></b></label>
+<input type="range" id="lag" min="0" max="500" step="10" value="0">
+<small>For headphones or speakers, connect them in iPhone Settings or plug them in. Sound goes there automatically.</small>
+</div>
+</main>
+
+<div id="flash" aria-hidden="true"></div>
+<div id="bar"><button id="play">▶ Play</button><button id="stop">■ Stop</button></div>
+
+<script>
+const CODE={A:'.-',B:'-...',C:'-.-.',D:'-..',E:'.',F:'..-.',G:'--.',H:'....',I:'..',J:'.---',K:'-.-',L:'.-..',M:'--',N:'-.',O:'---',P:'.--.',Q:'--.-',R:'.-.',S:'...',T:'-',U:'..-',V:'...-',W:'.--',X:'-..-',Y:'-.--',Z:'--..',
+0:'-----',1:'.----',2:'..---',3:'...--',4:'....-',5:'.....',6:'-....',7:'--...',8:'---..',9:'----.',
+'.':'.-.-.-',',':'--..--','?':'..--..',"'":'.----.','!':'-.-.--','/':'-..-.','(':'-.--.',')':'-.--.-','&':'.-...',':':'---...',';':'-.-.-.','=':'-...-','+':'.-.-.','-':'-....-','_':'..--.-','"':'.-..-.','$':'...-..-','@':'.--.-.'};
+const $=id=>document.getElementById(id);
+const store={get(){try{return JSON.parse(localStorage.getItem('morse'))||{}}catch(e){return{}}},set(v){try{localStorage.setItem('morse',JSON.stringify(v))}catch(e){}}};
+
+function words(){
+  const skipped=new Set();
+  const list=$('text').value.replace(/[’‘]/g,"'").replace(/[“”]/g,'"').split(/\s+/).map(w=>[...w.toUpperCase()].filter(c=>{
+    if(Object.hasOwn(CODE,c))return true; skipped.add(c); return false;}).map(c=>CODE[c])).filter(w=>w.length);
+  return {list,skipped:[...skipped]};
+}
+function render(){
+  const {list,skipped}=words(), out=$('out'); out.textContent=''; let i=0;
+  list.forEach((w,wi)=>{
+    if(wi)out.append(' / ');
+    w.forEach((code,ci)=>{ if(ci)out.append(' '); const s=document.createElement('span'); s.dataset.i=i++; s.textContent=code; out.append(s); });
+  });
+  $('skipped').textContent=skipped.length?'No Morse code for: '+skipped.join(' '):'';
+}
+
+/* frequency: logarithmic slider */
+let freq=600;
+const toF=p=>Math.round(20*Math.pow(1000,p/1000));
+function setFreq(f,from){
+  freq=Math.min(20000,Math.max(20,Math.round(+f)||600));
+  if(from!=='slider')$('freq').value=Math.round(1000*Math.log(freq/20)/Math.log(1000));
+  if(from!=='number')$('freqN').value=freq;
+  $('freqV').textContent=freq.toLocaleString()+' Hz';
+  update(); save();
+}
+
+/* audio */
+let ctx,osc,drive,env,master;
+function audio(){
+  try{ if(navigator.audioSession)navigator.audioSession.type='playback'; }catch(e){} // ignore the silent switch
+  if(!ctx||ctx.state==='closed'){
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+    osc=ctx.createOscillator(); drive=ctx.createGain(); env=ctx.createGain(); master=ctx.createGain();
+    const clip=ctx.createWaveShaper(); clip.curve=new Float32Array([-1,0,1]); // hard limit at full scale
+    env.gain.value=0;
+    osc.connect(drive).connect(clip).connect(env).connect(master).connect(ctx.destination);
+    osc.start(); update();
+  }
+  if(ctx.state!=='running')ctx.resume();
+}
+function update(){
+  const v=+$('vol').value;
+  $('volV').textContent=v+'%'; $('wpmV').textContent=$('wpm').value+' WPM'; $('lagV').textContent=$('lag').value+' ms';
+  if(!ctx)return;
+  osc.frequency.setValueAtTime(Math.min(freq,ctx.sampleRate/2),ctx.currentTime);
+  drive.gain.setValueAtTime($('boost').checked&&freq<=6000?20:1,ctx.currentTime);
+  master.gain.setTargetAtTime(v?Math.pow(10,(v-100)/40):0,ctx.currentTime,.01);
+}
+
+/* playback */
+let events=[],total=0,t0=0,raf=0,lock=null,run=0;
+function build(){
+  const u=1.2/+$('wpm').value; let t=0,i=0; const ev=[];
+  words().list.forEach((w,wi)=>{ if(wi)t+=4*u;
+    w.forEach((code,ci)=>{ if(ci)t+=2*u;
+      [...code].forEach(s=>{const d=(s==='.'?1:3)*u; ev.push({a:t,b:t+d,i}); t+=d+u;}); i++; });
+  });
+  return {ev,len:t+6*u}; // last mark + 7 units before a repeat
+}
+function schedule(start){
+  events.forEach(e=>{
+    if(!$('sound').checked)return;
+    const a=start+e.a,b=start+e.b,r=.005;
+    env.gain.setValueAtTime(0,a); env.gain.linearRampToValueAtTime(1,a+r);
+    env.gain.setValueAtTime(1,b-r); env.gain.linearRampToValueAtTime(0,b);
+  });
+}
+async function play(){
+  stop(); audio();
+  const me=++run, built=build(); if(!built.ev.length)return;
+  if($('torch').checked)await torchOn();
+  await ctx.resume();
+  if(me!==run)return;
+  events=built.ev; total=built.len; t0=ctx.currentTime+.15;
+  schedule(t0);
+  if($('screen').checked)$('flash').style.display='block';
+  try{lock=await navigator.wakeLock.request('screen')}catch(e){}
+  let queued=false;
+  const tick=()=>{
+    if(me!==run)return;
+    const now=ctx.currentTime-t0;
+    if($('loop').checked&&!queued&&now>total-.3){schedule(t0+total);queued=true;}
+    let p=now-(+$('lag').value)/1000;
+    if(p>=total){
+      if(queued){t0+=total;queued=false;p-=total;}
+      else if(!$('loop').checked){stop();return;}
+    }
+    const q=p<0&&$('loop').checked&&now>total?p+total:p;
+    const e=events.find(e=>q>=e.a&&q<e.b);
+    light(!!e);
+    const cur=events.findLast?events.findLast(e=>q>=e.a):[...events].reverse().find(e=>q>=e.a);
+    document.querySelectorAll('#out span').forEach(s=>s.classList.toggle('on',!!cur&&+s.dataset.i===cur.i));
+    raf=requestAnimationFrame(tick);
+  };
+  tick();
+}
+function stop(){
+  run++; cancelAnimationFrame(raf);
+  if(ctx){env.gain.cancelScheduledValues(0); env.gain.setTargetAtTime(0,ctx.currentTime,.003);}
+  light(false); torchOff(); $('flash').style.display='none';
+  document.querySelectorAll('#out span.on').forEach(s=>s.classList.remove('on'));
+  if(lock){lock.release().catch(()=>{});lock=null;}
+}
+
+/* light */
+let stream=null,track=null,lit=false,chain=Promise.resolve();
+function setTorch(on){ const t=track; if(t)chain=chain.then(()=>t.applyConstraints({advanced:[{torch:on}]})).catch(()=>{}); }
+function light(on){
+  if(on===lit)return; lit=on;
+  $('flash').classList.toggle('lit',on&&$('screen').checked);
+  setTorch(on);
+}
+async function torchOn(){
+  try{
+    const me=run;
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
+    if(me!==run){s.getTracks().forEach(t=>t.stop());return;}
+    stream=s; track=s.getVideoTracks()[0];
+    await track.applyConstraints({advanced:[{torch:false}]});
+    if(track.getCapabilities&&!track.getCapabilities().torch)throw new Error('no torch');
+  }catch(e){
+    torchOff(); $('torch').checked=false;
+    $('torchNote').textContent='Flashlight unavailable here. Allow camera access, use Safari over https, or use Screen flash.';
+  }
+}
+function torchOff(){ if(stream)stream.getTracks().forEach(t=>t.stop()); stream=track=null; }
+
+/* test tone */
+function testOn(e){e.preventDefault(); stop(); audio(); env.gain.setTargetAtTime(1,ctx.currentTime,.01);}
+function testOff(){ if(ctx)env.gain.setTargetAtTime(0,ctx.currentTime,.01); }
+$('test').addEventListener('pointerdown',e=>{testOn(e); $('test').setPointerCapture(e.pointerId);});
+['pointerup','pointercancel','lostpointercapture'].forEach(n=>$('test').addEventListener(n,testOff));
+
+/* wiring */
+function save(){store.set({text:$('text').value,freq,vol:$('vol').value,wpm:$('wpm').value,lag:$('lag').value});}
+$('text').oninput=()=>{stop();render();save();};
+$('freq').oninput=e=>setFreq(toF(e.target.value),'slider');
+$('freqN').onchange=e=>setFreq(e.target.value);
+$('presets').onclick=e=>{if(e.target.dataset.f)setFreq(e.target.dataset.f);};
+['vol','wpm','lag','boost'].forEach(id=>$(id).addEventListener('input',()=>{update();save();}));
+['wpm','sound','screen','torch','loop'].forEach(id=>$(id).addEventListener('change',stop));
+$('play').onclick=play; $('stop').onclick=stop; $('flash').onclick=stop;
+$('clear').onclick=()=>{$('text').value='';$('text').oninput();};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('out').textContent);$('copy').textContent='Copied';}catch(e){$('copy').textContent='Copy failed';}setTimeout(()=>$('copy').textContent='Copy Morse',1200);};
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();testOff();}});
+
+const saved=store.get();
+if(saved.text!==undefined)$('text').value=saved.text;
+['vol','wpm','lag'].forEach(k=>{if(saved[k]!==undefined)$(k).value=saved[k];});
+setFreq(saved.freq||600); render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
